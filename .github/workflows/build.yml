@@ -1,0 +1,62 @@
+name: Build TaCZ Android .so
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack bundle
+        run: unzip -q tacz-polymesh-build.zip
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential python3 git unzip curl libglm-dev nlohmann-json3-dev
+
+      - name: Fetch Android NDK r28c
+        run: |
+          curl -L -o ndk.zip https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+          unzip -q ndk.zip -d $HOME
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r28c" >> $GITHUB_ENV
+
+      - name: Fetch upstream core and patch GeoModel
+        run: |
+          git clone https://github.com/MRUIAW/TACZ-Bedrock $HOME/TACZ-Bedrock
+          cd $HOME/TACZ-Bedrock && git checkout 8309caa59e55cb800e0836d4c3ab8ab659b31143
+          cp "$GITHUB_WORKSPACE/tacz-polymesh-build/upstream-patch/GeoModel.cpp" src/model/GeoModel.cpp
+          echo "TACZ_SRC=$HOME/TACZ-Bedrock" >> $GITHUB_ENV
+
+      - name: Fetch preloader SDK
+        run: |
+          git clone https://github.com/LiteLDev/preloader-android $HOME/preloader
+          echo "PRELOADER_INC=$HOME/preloader/src" >> $GITHUB_ENV
+          echo "PRELOADER_LIB=$HOME/preloader/lib/ARM64/libGlossHook.a" >> $GITHUB_ENV
+
+      - name: Fetch build dependencies
+        run: |
+          mkdir -p $HOME/tacz_deps/include
+          cd $HOME/tacz_deps
+          curl -L -o lua.tar.gz https://www.lua.org/ftp/lua-5.4.8.tar.gz
+          tar -xzf lua.tar.gz
+          curl -L -o include/stb_vorbis.c https://raw.githubusercontent.com/nothings/stb/master/stb_vorbis.c
+          cp -r /usr/include/glm include/ 2>/dev/null || true
+          cp -r /usr/include/nlohmann include/ 2>/dev/null || true
+          git clone --depth 1 --branch v3.5.0 https://github.com/ThePhD/sol2 $HOME/sol2
+          cp -r $HOME/sol2/include/sol include/
+          echo "TACZ_DEPS=$HOME/tacz_deps" >> $GITHUB_ENV
+
+      - name: Build
+        run: |
+          cd tacz-polymesh-build/android-source
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Upload .so
+        uses: actions/upload-artifact@v4
+        with:
+          name: libtacz_bedrock
+          path: /var/tmp/tacz_build/libtacz_bedrock.so
